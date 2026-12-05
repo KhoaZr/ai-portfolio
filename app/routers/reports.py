@@ -17,6 +17,7 @@ from app.database import get_db
 from app.models.models import Report, User
 from app.schemas.portfolio import ReportResponse
 from app.services.extractor import process_report_with_llm
+from app.services.traditional_ocr import extract_with_traditional_orc
 
 
 router = APIRouter(
@@ -180,3 +181,33 @@ def trigger_llm_extraction(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Lỗi trong quá trình bóc tách LLM: {str(e)}"
         )
+
+# ==========================================
+# API 3: PROCESS REPORT WITH TRADITIONAL OCR
+# ==========================================
+
+@router.post("/{report_id}/process-tradional")
+def trigger_traditional_ocr_extraction(
+    report_id: int,
+    db: Session = Depends(get_db),
+    current_admin: User = Depends(get_current_admin)
+):
+    """
+    API Admin (Thử nghiệm): Chạy OCR truyền thống OpenCv + EasyOCR để so sánh
+    """
+    report = db.query(Report).filter(Report.id == report_id).first()
+    if not report:
+        raise HTTPException(status_code=404, detail="Không tìm thấy bản ghi báo cáo")
+    file_path = report.raw_content.replace("[FILE_PATH]: ", "").strip()
+    if not os.path.exists(file_path):
+        file_path = os.path.join("uploads", report.title)
+    try:
+        traditional_text = extract_with_traditional_orc(file_path)
+        return {
+            "report_id": report.id,
+            "filename": report.title,
+            "method":"traditional OCR (OpenCV + EasyOCR)",
+            "extracted_text": traditional_text
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Lỗi OCR truyền thống: {str(e)}")
